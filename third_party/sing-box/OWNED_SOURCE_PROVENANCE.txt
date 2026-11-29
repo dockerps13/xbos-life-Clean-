@@ -1,0 +1,4 @@
+Original repository: https://github.com/cedar2025/sing-box
+Pinned source SHA: 2e665cb7e295949ba7c5536f9b7754f94ab78cee
+Independent mirror repo: https://github.com/dockerps13/Node-Stable
+No upstream automatic update. Preserve upstream license and notices.
