@@ -1,0 +1,22 @@
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+**/credentials.env
+**/config.yml
+!**/config.yml.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+**/backup*/
+**/backups/
+**/logs/
+**/instances/
+**/device-recovery-*.json
+**/unconfirmed-reports/
+**/idempotent-reports/
+dist/
+tmp/
