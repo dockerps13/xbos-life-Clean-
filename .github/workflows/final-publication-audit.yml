@@ -1,0 +1,90 @@
+name: Final public-source and release-asset privacy audit
+# Recheck all six independently cleaned snapshots and their final privacy-clean attachments.
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/final-publication-audit.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out audit tooling
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify all six version tags and every release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GH_REPO" = dockerps13/xbos-life-Clean-
+          scanner="$GITHUB_WORKSPACE/scripts/privacy_guard.py"
+          test -s "$scanner"
+          audit="$RUNNER_TEMP/audit"
+          mkdir -p "$audit"
+          git fetch --force --tags origin
+          for version in v1.0.0 v1.0.1 v1.0.2 v1.0.3 v1.0.4 v1.0.5; do
+            echo "===== SOURCE $version ====="
+            git rev-parse -q --verify "refs/tags/$version^{commit}" >/dev/null
+            source_dir="$audit/source-$version"
+            mkdir -p "$source_dir"
+            git archive "$version" | tar -x -C "$source_dir"
+            cp "$scanner" "$source_dir/.privacy_guard.py"
+            (
+              cd "$source_dir"
+              git init -q
+              git add -f .
+              mv .privacy_guard.py scripts-privacy-guard.py
+              git add -f scripts-privacy-guard.py
+              python3 scripts-privacy-guard.py
+            )
+            if grep -R -n -I -E "dockerps13/(Node-Stable|Xboard-Node)|soulook\\.org|13989\\.xyz|talira\\.xyz|sspuls\\.com|v105-(owner-independence-audit|acceptance-ledger|real-protocol-acceptance|staging)" "$source_dir" --exclude-dir=third_party; then
+              echo "BLOCKED: internal repository references or operational audit material remain in $version source"
+              exit 1
+            fi
+            echo "===== RELEASE ASSETS $version ====="
+            asset_dir="$audit/assets-$version"
+            mkdir -p "$asset_dir"
+            gh release download "$version" --repo "$GH_REPO" --dir "$asset_dir"
+            if [ -s "$asset_dir/SHA256SUMS" ]; then
+              (cd "$asset_dir" && sha256sum -c SHA256SUMS)
+            else
+              echo "BLOCKED: $version has no SHA256SUMS"
+              exit 1
+            fi
+            for archive in "$asset_dir"/*.tar.gz "$asset_dir"/*.tgz "$asset_dir"/*.zip; do
+              [ -f "$archive" ] || continue
+              unpack="$audit/unpack-$version-$(basename "$archive")"
+              mkdir -p "$unpack"
+              case "$archive" in
+                *.zip) unzip -q "$archive" -d "$unpack" ;;
+                *) tar -xzf "$archive" -C "$unpack" ;;
+              esac
+              if grep -R -n -I -E "dockerps13/(Node-Stable|Xboard-Node)|soulook\\.org|13989\\.xyz|talira\\.xyz|sspuls\\.com|v105-(owner-independence-audit|acceptance-ledger|real-protocol-acceptance|staging)" "$unpack" --exclude-dir=third_party; then
+                echo "BLOCKED: internal repository references or operational audit material remain in release archive $version"
+                exit 1
+              fi
+              cp "$scanner" "$unpack/.privacy_guard.py"
+              (
+                cd "$unpack"
+                git init -q
+                git add -f .
+                mv .privacy_guard.py scripts-privacy-guard.py
+                git add -f scripts-privacy-guard.py
+                python3 scripts-privacy-guard.py
+              )
+            done
+          done
+          echo "PASS: all six source tags, release assets, checksums and extracted source archives passed the configured privacy scanner."
